@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 import tracemalloc
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
@@ -106,6 +107,23 @@ def test_tree_hash_refuses_links_and_files(tmp_path: Path) -> None:
     except OSError:
         pytest.skip("this account cannot create symbolic links")
     with pytest.raises(ValueError, match="link"):
+        hash_tree(tmp_path / "tree")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="junctions exist only on Windows")
+def test_tree_hash_refuses_junctions(tmp_path: Path) -> None:
+    write(tmp_path / "outside/a", b"a")
+    (tmp_path / "tree").mkdir()
+    winapi = pytest.importorskip("_winapi")
+    winapi.CreateJunction(str(tmp_path / "outside"), str(tmp_path / "tree/link"))
+    with pytest.raises(ValueError, match="link"):
+        hash_tree(tmp_path / "tree")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows does not allow such names")
+def test_tree_hash_refuses_a_name_that_could_forge_a_line(tmp_path: Path) -> None:
+    write(tmp_path / "tree" / "a\nb", b"x")
+    with pytest.raises(ValueError, match="name"):
         hash_tree(tmp_path / "tree")
 
 
