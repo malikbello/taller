@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from hypothesis import given
@@ -201,3 +201,121 @@ def test_a_changed_or_missing_record_is_noticed(tmp_path: Path) -> None:
         store.load(digest("absent"))
     (tmp_path / "notes.txt").write_text("not a record")
     assert store.ids() == [key]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "--out=/etc/x",
+        "--in=~/x",
+        "--in=~ada/x",
+        "\\\\server\\share\\x",
+        "--in=\\\\server\\share",
+        "file:///etc/x",
+        "see '/srv/x'",
+        "a:/srv/x",
+        "a,/srv/x",
+        "copied from /srv/x",
+    ],
+)
+def test_a_path_inside_other_text_is_refused(text: str) -> None:
+    with pytest.raises(RecordError, match="command"):
+        record_id(replace(FETCH, command=("train", text)))
+    with pytest.raises(RecordError, match="reason"):
+        record_id(replace(PASSED, reason=text))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "https://example.org/a/b",
+        "1/2 of 90 km/h",
+        "about ~5 rows",
+        "data/raw/a.csv",
+        "a / b",
+        "n/a",
+    ],
+)
+def test_ordinary_text_with_slashes_is_allowed(text: str) -> None:
+    assert record_id(replace(FETCH, command=(text,)))
+    assert record_id(replace(PASSED, reason=text))
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "http://example.org/x",
+        "../taller",
+        "https://",
+        "https://ada:pw@example.org/x",
+        "https://ada@example.org/x",
+        "https://example.org/x?api_key=abc",
+        "https://example.org/x?a=1&X-Amz-Signature=abc",
+        "https://example.org/x?access_token=abc",
+        "https://example.org/x?client_secret=abc",
+        "https://example.org/x?Password=abc",
+        "https://example.org/x#token=abc",
+    ],
+)
+def test_a_web_address_must_be_safe_to_publish(address: str) -> None:
+    with pytest.raises(RecordError, match="sources"):
+        record_id(replace(FETCH, sources=(address,)))
+    with pytest.raises(RecordError, match="repository"):
+        record_id(replace(FETCH, code=replace(FETCH.code, repository=address)))
+
+
+def test_ordinary_web_addresses_are_allowed() -> None:
+    sources = ("https://example.org/home/x?page=2&format=csv", "https://example.org/Users/")
+    assert record_id(replace(FETCH, sources=sources))
+    code = replace(FETCH.code, repository="https://example.org/home/x")
+    assert record_id(replace(FETCH, code=code))
+
+
+@pytest.mark.parametrize("commit", ["", "main", "0" * 39, "A" * 40, "0" * 40 + "\n"])
+def test_a_commit_must_be_a_full_hash(commit: str) -> None:
+    with pytest.raises(RecordError, match="commit"):
+        record_id(replace(FETCH, code=replace(FETCH.code, commit=commit)))
+    assert record_id(replace(FETCH, code=replace(FETCH.code, commit="0" * 64)))
+
+
+WRONG: Any = "no"
+ONE: Any = 1
+
+
+@pytest.mark.parametrize(
+    ("record", "field"),
+    [
+        (replace(PASSED, checks=(replace(PASSED.checks[0], passed=WRONG),)), "passed"),
+        (replace(PASSED, checks=(replace(PASSED.checks[0], passed=ONE),)), "passed"),
+        (replace(PASSED, checks=WRONG), "checks"),
+        (replace(PASSED, checks=(WRONG,)), "checks"),
+        (replace(PASSED, artifact=ONE), "artifact"),
+        (replace(LAW, version=ONE), "version"),
+        (replace(LAW, content=WRONG), "content"),
+        (replace(LAW, content=replace(LAW.content, size=True)), "size"),
+        (replace(LAW, content=replace(LAW.content, size=cast("int", 1.5))), "size"),
+        (replace(FETCH, seed=WRONG), "seed"),
+        (replace(FETCH, seed=True), "seed"),
+        (replace(FETCH, code=replace(FETCH.code, dirty=WRONG)), "dirty"),
+        (replace(FETCH, command=WRONG), "command"),
+        (replace(FETCH, command=(ONE,)), "command"),
+        (replace(FETCH, settings=WRONG), "settings"),
+        (replace(FETCH, settings={ONE: 1}), "settings"),
+        (replace(FETCH, sources=WRONG), "sources"),
+    ],
+)
+def test_a_value_of_the_wrong_type_is_refused(record: Record, field: str) -> None:
+    with pytest.raises(RecordError, match=field):
+        record_id(record)
+
+
+def test_a_stored_record_with_a_loose_value_is_refused(tmp_path: Path) -> None:
+    store = RecordStore(tmp_path)
+    key = store.add(LAW)
+    data = (tmp_path / key[7:9] / f"{key[9:]}.json").read_bytes().replace(b":10}", b":true}")
+    forged = Digest("sha256:" + hashlib.sha256(data).hexdigest())
+    path = tmp_path / forged[7:9] / f"{forged[9:]}.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(data)
+    with pytest.raises(RecordError):
+        store.load(forged)

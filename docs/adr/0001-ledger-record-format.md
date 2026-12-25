@@ -29,6 +29,8 @@ The ledger holds three kinds of record.
    kept in the object store. Any search index is rebuilt from the records.
 6. Records hold no user names, computer names or absolute paths.
 7. Times are UTC, to the second, and end in `Z`.
+8. Web addresses start with `https://` and hold no user name, password, token or key.
+9. Every value has exactly the declared type. A check result is `true` or `false` and nothing else.
 
 ## Consequences
 
