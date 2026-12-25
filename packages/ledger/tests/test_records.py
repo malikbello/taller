@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import traceback
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -265,7 +266,11 @@ def test_a_web_address_must_be_safe_to_publish(address: str) -> None:
 
 
 def test_ordinary_web_addresses_are_allowed() -> None:
-    sources = ("https://example.org/home/x?page=2&format=csv", "https://example.org/Users/")
+    sources = (
+        "https://example.org/home/x?page=2&format=csv",
+        "https://example.org/Users/",
+        "https://example.org/facts#key-facts",
+    )
     assert record_id(replace(FETCH, sources=sources))
     code = replace(FETCH.code, repository="https://example.org/home/x")
     assert record_id(replace(FETCH, code=code))
@@ -319,3 +324,10 @@ def test_a_stored_record_with_a_loose_value_is_refused(tmp_path: Path) -> None:
     path.write_bytes(data)
     with pytest.raises(RecordError):
         store.load(forged)
+
+
+def test_an_unreadable_address_never_reaches_the_error_trace() -> None:
+    address = "https://ada:hunter2@exa\u2100mple.org/x"
+    with pytest.raises(RecordError, match="sources") as caught:
+        record_id(replace(FETCH, sources=(address,)))
+    assert "hunter2" not in "".join(traceback.format_exception(caught.value))

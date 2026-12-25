@@ -9,7 +9,8 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import parse_qsl, urlsplit
 
 import rfc8785
 
@@ -29,8 +30,18 @@ _TYPES = frozenset(
 )
 _NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 _TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", re.ASCII)
-# A drive letter stands alone, which keeps the "s:/" of a web address out.
-_PERSONAL = re.compile(r"^[/~]|(?<![A-Za-z])[A-Za-z]:[\\/]|/home/|/Users/|\\Users\\")
+_COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+# Paths in plain text. A drive letter stands alone, which keeps the "s:/" of a web address out.
+_PERSONAL = re.compile(
+    r"^[/~]"
+    r"|(?<![A-Za-z])[A-Za-z]:[\\/]"
+    r"|(?i:file:/)"
+    r"|/home/|/Users/|\\Users\\"
+    r"|\\\\[^\\\s]+\\"
+    r"|~(?:[A-Za-z_][A-Za-z0-9_.-]*)?[\\/]"
+    r"|(?<=[\s=:,;'\"(\[])/[A-Za-z0-9_.]"
+)
+_SECRET_WORDS = ("token", "key", "secret", "signature", "password", "credential")
 _SAFE_INTEGER = 2**53 - 1
 
 
@@ -59,8 +70,12 @@ class Artifact:
     supersedes: tuple[Digest, ...] = ()
 
     def __post_init__(self) -> None:
-        """Sort supersedes, so that its order never changes the ID."""
-        object.__setattr__(self, "supersedes", tuple(sorted(self.supersedes)))
+        """Sort supersedes, so that its order never changes the ID.
+
+        Values of the wrong type are left as they are, for validation to refuse.
+        """
+        if type(self.supersedes) is tuple and all(type(old) is str for old in self.supersedes):
+            object.__setattr__(self, "supersedes", tuple(sorted(self.supersedes)))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -159,6 +174,87 @@ def _require(*, met: bool, message: str) -> None:
         raise RecordError(message)
 
 
+def _exact(value: object, kind: type[object], field: str) -> None:
+    """Refuse a value that is not exactly the declared type, so a bool is not an int."""
+    _require(met=type(value) is kind, message=f"{field} must be {kind.__name__}")
+
+
+def _exact_tuple(value: object, kind: type[object], field: str) -> None:
+    """Refuse a value that is not a tuple of the declared item type."""
+    _exact(value, tuple, field)
+    for item in cast("tuple[object, ...]", value):
+        _exact(item, kind, field)
+
+
+def _text_keys(value: object, field: str) -> None:
+    """Refuse a mapping with a key that is not a str, at any depth."""
+    if isinstance(value, Mapping):
+        for key, item in value.items():
+            _exact(key, str, field)
+            _text_keys(item, field)
+    elif isinstance(value, list | tuple):
+        for item in value:
+            _text_keys(item, field)
+
+
+def _check_links(links: object, field: str) -> None:
+    _exact_tuple(links, Link, field)
+    for link in cast("tuple[Link, ...]", links):
+        _exact(link.role, str, "role")
+        _exact(link.id, str, "id")
+
+
+def _check_checks(checks: object) -> None:
+    _exact_tuple(checks, Check, "checks")
+    for check in cast("tuple[Check, ...]", checks):
+        _exact(check.name, str, "name")
+        _exact(check.report, str, "report")
+        _exact(check.passed, bool, "passed")
+
+
+def _check_types(record: Record) -> None:
+    """Refuse the first value, at any depth, that does not have its declared type."""
+    if isinstance(record, Artifact):
+        _exact(record.type, str, "type")
+        _exact(record.name, str, "name")
+        _exact(record.version, str, "version")
+        _exact(record.licence, str, "licence")
+        _exact(record.content, Content, "content")
+        _exact(record.content.digest, str, "digest")
+        _exact(record.content.size, int, "size")
+        _exact(record.content.media_type, str, "media_type")
+        _exact_tuple(record.supersedes, str, "supersedes")
+    elif isinstance(record, Run):
+        _check_links(record.inputs, "inputs")
+        _check_links(record.outputs, "outputs")
+        _exact_tuple(record.command, str, "command")
+        _exact(record.code, Code, "code")
+        _exact(record.code.repository, str, "repository")
+        _exact(record.code.commit, str, "commit")
+        _exact(record.code.dirty, bool, "dirty")
+        _require(met=isinstance(record.settings, Mapping), message="settings must be a mapping")
+        _text_keys(record.settings, "settings")
+        _require(
+            met=record.seed is None or type(record.seed) is int,
+            message="seed must be an int or None",
+        )
+        _exact(record.environment, Environment, "environment")
+        _exact(record.environment.lock, str, "lock")
+        _exact(record.environment.python, str, "python")
+        _exact(record.environment.platform, str, "platform")
+        _exact(record.environment.hardware, str, "hardware")
+        _exact_tuple(record.sources, str, "sources")
+        _exact(record.started, str, "started")
+        _exact(record.ended, str, "ended")
+        _exact(record.status, str, "status")
+    else:
+        _exact(record.artifact, str, "artifact")
+        _check_checks(record.checks)
+        _exact(record.outcome, str, "outcome")
+        _exact(record.reason, str, "reason")
+        _exact(record.decided, str, "decided")
+
+
 def _digest(value: str, field: str) -> None:
     _require(met=bool(_DIGEST.fullmatch(value)), message=f"{field}: malformed digest {value!r}")
 
@@ -174,6 +270,26 @@ def _time(value: str, field: str) -> datetime:
         return datetime.fromisoformat(value)
     except ValueError as error:
         raise RecordError(message) from error
+
+
+def _web_address(address: str, field: str) -> None:
+    """Refuse a web address that is not https, has no host, or could publish a secret.
+
+    The message never repeats the address, because the address may hold a secret.
+    """
+    message = f"{field} is not a safe https web address"
+    try:
+        parts = urlsplit(address)
+        _ = parts.port
+    except ValueError:
+        # The original error can quote the address, so it is not chained.
+        raise RecordError(message) from None
+    _require(met=parts.scheme == "https" and bool(parts.hostname), message=message)
+    _require(met=parts.username is None and parts.password is None, message=message)
+    # A name without a value, such as the anchor #key-facts, is not a parameter.
+    pairs = [*parse_qsl(parts.query), *parse_qsl(parts.fragment)]
+    secret = any(word in name.lower() for name, _ in pairs for word in _SECRET_WORDS)
+    _require(met=not secret, message=message)
 
 
 def _check_artifact(record: Artifact) -> None:
@@ -196,8 +312,11 @@ def _check_run(record: Run) -> None:
             _filled(link.role, f"{field} role")
             _digest(link.id, f"{field} digest")
     _digest(record.environment.lock, "environment lock digest")
-    secure = all(source.startswith("https://") for source in record.sources)
-    _require(met=secure, message="sources must start with https://")
+    _web_address(record.code.repository, "repository")
+    commit_message = "commit must be 40 or 64 lower-case hex characters"
+    _require(met=bool(_COMMIT.fullmatch(record.code.commit)), message=commit_message)
+    for source in record.sources:
+        _web_address(source, "sources")
     started = _time(record.started, "started")
     _require(met=_time(record.ended, "ended") >= started, message="ended is before started")
     known = record.status in {"succeeded", "failed"}
@@ -218,8 +337,15 @@ def _check_decision(record: Decision) -> None:
     _time(record.decided, "decided")
 
 
+def _no_paths(value: object, field: str) -> None:
+    """Refuse text that holds an absolute path or a path into a home directory."""
+    personal = any(_PERSONAL.search(text) for text in _texts(value))
+    _require(met=not personal, message=f"{field} holds an absolute or home path")
+
+
 def _canonical(record: Record) -> bytes:
     """Validate a record and return its canonical bytes."""
+    _check_types(record)
     body: dict[str, object] = {"schema": 1, "kind": type(record).__name__.lower()}
     for field in fields(record):
         # One field at a time, so that an error can name it.
@@ -229,10 +355,13 @@ def _canonical(record: Record) -> bytes:
         except (ValueError, TypeError, RecursionError) as error:
             message = f"{field.name} cannot be written as canonical JSON: {error}"
             raise RecordError(message) from error
-        # Sources are web addresses, which have their own rule.
-        if field.name != "sources":
-            personal = any(_PERSONAL.search(text) for text in _texts(value))
-            _require(met=not personal, message=f"{field.name} holds an absolute or home path")
+        # Web addresses have their own rule, so they are not searched for paths.
+        if field.name == "code":
+            fields_kept = cast("dict[str, object]", value)
+            visible = [item for key, item in fields_kept.items() if key != "repository"]
+            _no_paths(visible, field.name)
+        elif field.name != "sources":
+            _no_paths(value, field.name)
         body[field.name] = value
     if isinstance(record, Artifact):
         _check_artifact(record)
@@ -258,24 +387,30 @@ def _integer(text: str) -> int | float:
     return number if abs(number) <= _SAFE_INTEGER else float(text)
 
 
+def _items(value: object, field: str) -> list[Any]:
+    """Return a JSON array, and refuse any other JSON value."""
+    _require(met=isinstance(value, list), message=f"{field} must be a list")
+    return cast("list[Any]", value)
+
+
 def _rebuild(data: dict[str, Any]) -> Record:
     """Turn parsed JSON back into its record class."""
     del data["schema"]
     kind = data.pop("kind")
     if kind == "artifact":
         data["content"] = Content(**data["content"])
-        data["supersedes"] = tuple(data["supersedes"])
+        data["supersedes"] = tuple(_items(data["supersedes"], "supersedes"))
         return Artifact(**data)
     if kind == "run":
         for field in ("inputs", "outputs"):
-            data[field] = tuple(Link(**link) for link in data[field])
-        data["command"] = tuple(data["command"])
-        data["sources"] = tuple(data["sources"])
+            data[field] = tuple(Link(**link) for link in _items(data[field], field))
+        data["command"] = tuple(_items(data["command"], "command"))
+        data["sources"] = tuple(_items(data["sources"], "sources"))
         data["code"] = Code(**data["code"])
         data["environment"] = Environment(**data["environment"])
         return Run(**data)
     if kind == "decision":
-        data["checks"] = tuple(Check(**check) for check in data["checks"])
+        data["checks"] = tuple(Check(**check) for check in _items(data["checks"], "checks"))
         return Decision(**data)
     message = f"kind is unknown: {kind!r}"
     raise RecordError(message)
@@ -354,11 +489,13 @@ class RecordStore:
             raise CorruptObjectError(message)
         message = f"not a ledger record: {digest}"
         try:
-            record = _rebuild(json.loads(data, parse_int=_integer))
-            exact = record_id(record) == digest
+            parsed = json.loads(data, parse_int=_integer)
+            record = _rebuild(parsed)
         except (KeyError, TypeError, AttributeError, ValueError) as error:
+            if isinstance(error, RecordError):
+                raise
             raise RecordError(message) from error
-        _require(met=exact, message=message)
+        _require(met=record_id(record) == digest, message=message)
         return record
 
     def ids(self) -> list[Digest]:
