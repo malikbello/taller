@@ -11,6 +11,7 @@ resolution-markers = [
 [manifest]
 members = [
     "taller-gates",
+    "taller-ledger",
     "taller-workspace",
 ]
 
@@ -1727,6 +1728,11 @@ wheels = [
 name = "taller-gates"
 version = "0.1.0"
 source = { editable = "tools/gates" }
+
+[[package]]
+name = "taller-ledger"
+version = "0.1.0"
+source = { editable = "packages/ledger" }
 
 [[package]]
 name = "taller-workspace"
