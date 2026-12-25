@@ -1,0 +1,16 @@
+_subdirectory: template
+_templates_suffix: .jinja
+
+item:
+  type: int
+  help: Item number in items.toml
+package:
+  type: str
+  help: Package name in items.toml
+  validator: "{% if not (package | regex_search('^[a-z][a-z0-9]*$')) %}Use lower-case letters and digits.{% endif %}"
+title:
+  type: str
+  help: What the subsystem does, in a few words
+baseline:
+  type: str
+  help: The tool it is measured against

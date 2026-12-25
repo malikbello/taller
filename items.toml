@@ -1,0 +1,169 @@
+# The 21 subsystems. taller-gates checks each package against this list.
+
+[[item]]
+number = 1
+package = "quant"
+title = "Sub-4-bit quantisation library"
+baseline = "GPTQ and AWQ"
+depth = "deep"
+slice = "T2"
+
+[[item]]
+number = 2
+package = "serve"
+title = "Serving layer with a tiered KV cache"
+baseline = "llama.cpp server and vLLM"
+depth = "faithful"
+slice = "T2"
+
+[[item]]
+number = 3
+package = "batching"
+title = "Continuous batching scheduler"
+baseline = "Static batching"
+depth = "deep"
+slice = "T2"
+
+[[item]]
+number = 4
+package = "kernels"
+title = "Block-sparse CUDA kernels"
+baseline = "Dense cuBLAS and FlashInfer"
+depth = "faithful"
+slice = "T5"
+
+[[item]]
+number = 5
+package = "checkpointfs"
+title = "Replicated checkpoint store"
+baseline = "Plain local-disk checkpoint"
+depth = "faithful"
+slice = "T5"
+
+[[item]]
+number = 6
+package = "memory"
+title = "Stateful agent with reflective memory"
+baseline = "Letta and Mem0"
+depth = "deep"
+slice = "T3"
+
+[[item]]
+number = 7
+package = "index"
+title = "Filtered, streaming graph index"
+baseline = "hnswlib and DiskANN"
+depth = "faithful"
+slice = "T3"
+
+[[item]]
+number = 8
+package = "retrieve"
+title = "Quote-or-abstain retrieval with bounded retries"
+baseline = "Plain retrieval-augmented generation"
+depth = "deep"
+slice = "T3"
+
+[[item]]
+number = 9
+package = "evals"
+title = "Safety and alignment evaluation, the release gate"
+baseline = "Inspect"
+depth = "glue"
+slice = "T1"
+
+[[item]]
+number = 10
+package = "tokenconv"
+title = "Lossless tokeniser converter"
+baseline = "Kitoken and OpenVINO Tokenizers"
+depth = "deep"
+slice = "T2"
+
+[[item]]
+number = 11
+package = "features"
+title = "Point-in-time-correct feature store"
+baseline = "Feast"
+depth = "faithful"
+slice = "T1"
+
+[[item]]
+number = 12
+package = "synth"
+title = "Synthetic evaluation data"
+baseline = "NeMo Data Designer and DataDreamer"
+depth = "glue"
+slice = "T3"
+
+[[item]]
+number = 13
+package = "drift"
+title = "Drift detection for inputs, outputs and source documents"
+baseline = "Evidently and Alibi Detect"
+depth = "deep"
+slice = "T1"
+
+[[item]]
+number = 14
+package = "ledger"
+title = "Artifact ledger with content hashes and lineage"
+baseline = "DVC"
+depth = "faithful"
+slice = "T1"
+
+[[item]]
+number = 15
+package = "defence"
+title = "Adversarial defence toolkit"
+baseline = "Adversarial Robustness Toolbox"
+depth = "faithful"
+slice = "T4"
+
+[[item]]
+number = 16
+package = "fairness"
+title = "Fairness and bias auditing"
+baseline = "Fairlearn and AIF360"
+depth = "faithful"
+slice = "T4"
+
+[[item]]
+number = 17
+package = "explain"
+title = "Retrieval explainability"
+baseline = "Captum and SHAP"
+depth = "faithful"
+slice = "T4"
+
+[[item]]
+number = 18
+package = "profiler"
+title = "Hardware-aware roofline profiler"
+baseline = "PyTorch profiler"
+depth = "deep"
+slice = "T5"
+
+[[item]]
+number = 19
+package = "gym"
+title = "Reinforcement-learning environments for serving and triage"
+baseline = "Gymnasium"
+depth = "faithful"
+slice = "T5"
+
+[[item]]
+number = 20
+package = "formats"
+title = "Model format translator with an equivalence check"
+baseline = "Not chosen yet"
+depth = "faithful"
+slice = "T2"
+
+[[item]]
+number = 21
+package = "multimodal"
+title = "Text, image and audio vector store"
+baseline = "Not chosen yet"
+depth = "faithful"
+slice = "T3"

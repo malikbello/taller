@@ -1,0 +1,15 @@
+[project]
+name = "taller-gates"
+version = "0.1.0"
+description = "Checks that every Taller subsystem states a reproducible claim, its baseline and its limits."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+dependencies = []
+
+[project.scripts]
+taller-gates = "taller_gates.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.33"]
+build-backend = "hatchling.build"

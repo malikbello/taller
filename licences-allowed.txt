@@ -1,0 +1,15 @@
+Apache-2.0
+Apache Software License
+Apache License 2.0
+0BSD
+BSD License
+BSD-2-Clause
+BSD-3-Clause
+ISC
+MIT
+MIT License
+MPL-2.0
+Mozilla Public License 2.0 (MPL 2.0)
+PSF-2.0
+Python Software Foundation License
+Unlicense
