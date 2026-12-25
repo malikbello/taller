@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import stat
 import unicodedata
 import uuid
 from contextlib import contextmanager
@@ -38,7 +39,8 @@ def hash_tree(directory: Path) -> Digest:
     """Return one digest covering the names, sizes and content of all files.
 
     Raise NotADirectoryError if the path is not a directory, and ValueError if
-    there is a symbolic link anywhere inside it.
+    there is a symbolic link or junction anywhere inside it or a name containing
+    a line feed or carriage return.
     """
     if not directory.is_dir():
         msg = f"not a directory: {directory}"
@@ -53,9 +55,19 @@ def hash_tree(directory: Path) -> Digest:
     return Digest("sha256:" + hashlib.sha256(manifest).hexdigest())
 
 
+def _is_junction(entry: Path) -> bool:
+    """Tell whether the entry is a Windows directory junction."""
+    # Names missing on other platforms get defaults that never match a tag.
+    tag = getattr(entry.lstat(), "st_reparse_tag", -1)
+    return bool(tag == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", -2))
+
+
 def _files(directory: Path) -> Iterator[Path]:
     for entry in directory.iterdir():
-        if entry.is_symlink():
+        if "\n" in entry.name or "\r" in entry.name:
+            msg = f"name could forge a manifest line: {entry!r}"
+            raise ValueError(msg)
+        if entry.is_symlink() or _is_junction(entry):
             msg = f"symbolic link in tree: {entry}"
             raise ValueError(msg)
         if entry.is_dir():
