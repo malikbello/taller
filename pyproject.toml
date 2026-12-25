@@ -61,7 +61,8 @@ filterwarnings = ["error"]
 
 [tool.coverage.run]
 branch = true
-source_pkgs = ["taller_gates"]
+source = ["packages", "tools"]
+omit = ["*/tests/*"]
 
 [tool.coverage.report]
 fail_under = 90
