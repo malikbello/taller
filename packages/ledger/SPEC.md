@@ -7,10 +7,10 @@ ledger gives every artifact a name derived from its content and records what it 
 
 ## Status
 
-The object store and content hashing below are built. Lineage records and the comparison with DVC are
-not built yet.
+The object store, content hashing and records below are built. Lineage queries and the comparison with
+DVC are not built yet.
 
-## Behaviour
+## Objects
 
 Each statement is covered by a test in `tests/test_store.py`.
 
@@ -26,3 +26,20 @@ Each statement is covered by a test in `tests/test_store.py`.
 8. `get` checks content before it replaces the target. Damaged content raises `CorruptObjectError` and
    leaves the target as it was.
 9. `verify` re-hashes the whole store and lists damaged objects.
+
+## Records
+
+The format is fixed by decision record [0001](../../docs/adr/0001-ledger-record-format.md). Each
+statement is covered by a test in `tests/test_records.py`.
+
+1. A record's ID is the SHA-256 of its RFC 8785 canonical JSON. The order of settings and of `supersedes`
+   does not change it. The order of inputs and outputs does.
+2. A record that breaks a rule of the format raises `RecordError`, which names the field. Nothing is
+   written.
+3. A value must have exactly its declared type. A check result of `"no"` or `1` is refused.
+4. Absolute paths, home folders and network paths are refused in every text field, at any depth.
+5. Web addresses with a user name, a password, or a parameter named like a token or key are refused. The
+   error never repeats the address.
+6. A decision can pass only if every check passed.
+7. A record may refer only to artifacts that are already in the store.
+8. `load` checks the content against the ID and applies every rule again.

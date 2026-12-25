@@ -5,7 +5,7 @@ description = "Artifact ledger with content hashes and lineage."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
-dependencies = []
+dependencies = ["rfc8785>=0.1.4"]
 
 [build-system]
 requires = ["hatchling>=1.33"]
