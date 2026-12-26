@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta, timezone
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -161,7 +162,8 @@ def test_times_are_utc_and_a_clock_that_jumps_back_loses_nothing(
     times = iter(
         [datetime(2026, 12, 25, 11, tzinfo=lagos), datetime(2026, 12, 25, 9, tzinfo=lagos)]
     )
-    with recording(store, **(options | {"clock": lambda: next(times)})):
+    options["clock"] = lambda: next(times)
+    with recording(store, **options):
         pass
     kept = only_run(store)
     assert kept.started == kept.ended == "2026-12-25T10:00:00Z"
@@ -186,3 +188,17 @@ def test_a_closed_recorder_takes_no_links(
     for note in (run.input, run.output):
         with pytest.raises(RuntimeError):
             note("data", a)
+
+
+def test_read_only_settings_are_accepted_and_circular_ones_refused(
+    store: RecordStore, options: dict[str, Any]
+) -> None:
+    options["settings"] = MappingProxyType({"inner": MappingProxyType({"a": 1})})
+    with recording(store, **options):
+        pass
+    assert only_run(store).settings == {"inner": {"a": 1}}
+    loop: dict[str, Any] = {}
+    loop["loop"] = loop
+    options["settings"] = loop
+    with pytest.raises(RecordError, match="settings"), recording(store, **options):
+        pass

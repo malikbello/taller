@@ -3,6 +3,7 @@
 from taller_ledger.approval import AmbiguousApprovalError, approved, decisions
 from taller_ledger.audit import Problem, audit
 from taller_ledger.lineage import Lineage
+from taller_ledger.recording import Recorder, recording
 from taller_ledger.records import (
     Artifact,
     Check,
@@ -44,6 +45,7 @@ __all__ = [
     "Record",
     "RecordError",
     "RecordStore",
+    "Recorder",
     "Run",
     "approved",
     "audit",
@@ -51,4 +53,5 @@ __all__ = [
     "hash_file",
     "hash_tree",
     "record_id",
+    "recording",
 ]
