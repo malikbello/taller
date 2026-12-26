@@ -114,6 +114,8 @@ def _run(args: argparse.Namespace) -> str:
 
 
 def _print(text: str) -> None:
+    if sys.stdout is None:  # The caller closed it, as in "command >&-".
+        return
     try:
         sys.stdout.write(text)
         sys.stdout.flush()
@@ -138,5 +140,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         message = str(error)
     else:
         return 0
-    sys.stderr.write(f"error: {' '.join(message.splitlines())}\n")
+    if sys.stderr is not None:
+        sys.stderr.write(f"error: {' '.join(message.splitlines())}\n")
     return 1

@@ -13,3 +13,10 @@ This project follows [Semantic Versioning](https://semver.org/).
   for runs, and the `taller-ledger` command with `add`, `show`, `list` and `get`.
 - `taller-ledger`: `RecordStore.adding` stores a record only if the block it wraps succeeds,
   `ObjectStore.check` checks one object in place, and `ObjectStore.put` can require an expected digest.
+
+### Fixed
+
+- `taller-ledger`: records refuse paths joined to an option or a redirect, network paths with forward
+  slashes, and web addresses with spaces or control characters.
+- `taller-ledger`: `verify` ignores files and folders that are not objects, `list` reports a file in place
+  of the records folder, and commands work when standard output is closed.

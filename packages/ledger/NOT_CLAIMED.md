@@ -7,8 +7,10 @@
 - `audit` does not report a reference to a record of the wrong kind, a `supersedes` that names an artifact
   with another name, or an object that no artifact uses. Nothing else should write to the ledger while it
   runs.
-- If the computer stops, or the disk fails, in the moment between storing content and publishing its
-  record, `add` can leave content without a record. Running it again completes the record.
+- `add` can leave content without a record if the computer stops between storing the two, or if the checked
+  record cannot be put in its place. Running it again, once the cause is gone, completes the record.
+- `list` cannot know that a record is missing. `audit` finds one that another record refers to.
+- Paths in text are found by their form. A path in an unusual form can be missed.
 - Secrets are looked for only in web addresses. A password typed into a command or a setting is stored as
   it is.
 - Settings come back as plain JSON values: a tuple loads as a list, and `1.0` loads as `1`. The ID is the

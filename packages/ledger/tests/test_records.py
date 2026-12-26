@@ -227,6 +227,12 @@ def test_a_changed_or_missing_record_is_noticed(tmp_path: Path) -> None:
         "a:/srv/x",
         "a,/srv/x",
         "copied from /srv/x",
+        "-I/opt/x",
+        "2>/srv/x",
+        "</srv/x",
+        "@/srv/x",
+        "copied from //server/share/x",
+        "--in=//server/share",
     ],
 )
 def test_a_path_inside_other_text_is_refused(text: str) -> None:
@@ -245,6 +251,10 @@ def test_a_path_inside_other_text_is_refused(text: str) -> None:
         "data/raw/a.csv",
         "a / b",
         "n/a",
+        "y ~ x",
+        "a // b",
+        "C++/CLI at 5%/day",
+        "well-known and/or non-/a",
     ],
 )
 def test_ordinary_text_with_slashes_is_allowed(text: str) -> None:
@@ -266,6 +276,11 @@ def test_ordinary_text_with_slashes_is_allowed(text: str) -> None:
         "https://example.org/x?client_secret=abc",
         "https://example.org/x?Password=abc",
         "https://example.org/x#token=abc",
+        " https://example.org/x",
+        "https://example.org/x ",
+        "https://exa\nmple.org/x",
+        "https://example.org/a\tb",
+        "HTTPS://example.org/x",
     ],
 )
 def test_a_web_address_must_be_safe_to_publish(address: str) -> None:
