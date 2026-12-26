@@ -7,8 +7,7 @@ ledger gives every artifact a name derived from its content and records what it 
 
 ## Status
 
-The object store, content hashing and records below are built. Lineage queries and the comparison with
-DVC are not built yet.
+Everything below is built. The comparison with DVC is not built yet.
 
 ## Objects
 
@@ -43,3 +42,47 @@ statement is covered by a test in `tests/test_records.py`.
 6. A decision can pass only if every check passed.
 7. A record may refer only to artifacts that are already in the store.
 8. `load` checks the content against the ID and applies every rule again.
+
+## Lineage
+
+Covered by `tests/test_lineage.py`. `Lineage` answers which runs made an artifact, what went into it and
+what was made from it, at any distance. Failed runs and `supersedes` are not lineage. Runs can form a
+loop, such as pack and unpack. Queries still end, and an artifact is never part of its own answer.
+
+## Approval
+
+Covered by `tests/test_approval.py`.
+
+1. An artifact is approved when its latest decision passed. Decisions that carry the same latest time and
+   disagree do not approve it.
+2. An approved artifact is out of use when another approved artifact replaces it, directly or through a
+   chain of versions that need not be approved.
+3. If the replacement is refused later, the earlier approved version is in use again.
+4. `approved` raises `AmbiguousApprovalError` when more than one artifact remains.
+
+## Audit
+
+Covered by `tests/test_audit.py`. `audit` lists every problem in one pass and changes nothing: corrupt
+records, missing references, missing or corrupt content, wrong sizes and stray files. A corrupt record
+gives no second problem. No problem contains an absolute path.
+
+## Recording
+
+Covered by `tests/test_recording.py`.
+
+1. `recording` stores a run when its block ends: as succeeded, or as failed when the block raises any
+   exception, which then continues unchanged.
+2. Anything that a record cannot hold is refused before the work starts. A bad link is refused at the
+   call.
+3. Settings are recorded as they were at the start.
+4. When the clock jumps backwards, the run ends at the second it started.
+
+## Command line
+
+Covered by `tests/test_cli.py`. `taller-ledger --ledger DIR` has the commands `add`, `show`, `list` and
+`get`.
+
+1. It returns 0 when it worked, 1 with one `error:` line when the ledger or a file refused, and 2 for
+   wrong usage.
+2. A refused record leaves no new content in the store.
+3. Output is UTF-8 on any console. Characters in a version that are not printable are listed as escapes.

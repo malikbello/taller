@@ -428,10 +428,19 @@ class RecordStore:
         name = digest.removeprefix("sha256:")
         return self._root / name[:2] / f"{name[2:]}.json"
 
-    def add(self, record: Record) -> Digest:
-        """Check a record and its references, store it and return its ID."""
+    def _vet(self, record: Record) -> bytes:
+        """Validate a record and its references, and return its canonical bytes."""
         data = _canonical(record)
         self._check_references(record)
+        return data
+
+    def check(self, record: Record) -> Digest:
+        """Validate a record and its references without storing it, and return its ID."""
+        return _id(self._vet(record))
+
+    def add(self, record: Record) -> Digest:
+        """Check a record and its references, store it and return its ID."""
+        data = self._vet(record)
         digest = _id(data)
         target = self._path(digest)
         target.parent.mkdir(parents=True, exist_ok=True)
