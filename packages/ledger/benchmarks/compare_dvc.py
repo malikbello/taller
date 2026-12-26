@@ -102,7 +102,10 @@ def build_ledger(root: Path, pages: list[Path], work: Path) -> None:
 
 def call(folder: Path, home: Path, *command: str) -> tuple[int, str]:
     """Run one command with settings that ignore this computer's own Git and DVC setup."""
-    env = os.environ | {
+    # A Git hook, for one, sets GIT_DIR, which would send these commands to another repository.
+    own = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "DVC_", "XDG_"))}
+    env = own | {
+        "XDG_CONFIG_HOME": str(home / "xdg"),
         "DVC_NO_ANALYTICS": "1",
         "DVC_SITE_CACHE_DIR": str(home / "site"),
         "DVC_GLOBAL_CONFIG_DIR": str(home / "global"),
@@ -119,6 +122,7 @@ def call(folder: Path, home: Path, *command: str) -> tuple[int, str]:
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="replace",
         check=False,
     )
     return result.returncode, result.stdout + result.stderr
@@ -261,6 +265,31 @@ def notices(folder: Path, home: Path, checks: Checks, clean: Clean) -> str:
     return ""
 
 
+def report(results: list[tuple[str, str, Finding]], repeats: int) -> None:
+    """Print the counts, unless a check reported a problem in a sound project."""
+    alarms = [found for _, kind, found in results if kind == "none" and any(found.values())]
+    if alarms:
+        raise SystemExit(f"a check reports a problem in a sound project: {alarms}")
+    results = [result for result in results if result[1] != "none"]
+    counts = Counter((p, k, tool) for p, k, found in results for tool in TOOLS if found[tool])
+    print(f"{'damage':20}" + "".join(f"{tool:>20}" for tool in TOOLS) + f"{'trials':>8}")
+    for place in PLACES:
+        for kind in KINDS:
+            row = "".join(f"{counts[place, kind, tool]:>20}" for tool in TOOLS)
+            print(f"{place + ' ' + kind:20}{row}{repeats:>8}")
+    first = Counter((tool, found[tool]) for *_, found in results for tool in TOOLS)
+    for (tool, check), number in sorted(first.items()):
+        print(f"{tool}: {check or 'nothing'} {number}")
+    share = {tool: sum(bool(f[tool]) for *_, f in results) / len(results) for tool in TOOLS}
+    numbers = {
+        "value": share["ledger"],
+        "baseline_value": share["dvc_in_place"],
+        "dvc_fresh_clone": share["dvc_fresh_clone"],
+        "trials": len(results),
+    }
+    print(json.dumps(numbers))
+
+
 def main() -> None:
     """Run every trial and print the counts."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -293,6 +322,9 @@ def main() -> None:
             return place, kind, found
 
         trial("sound", "content", "none")
+        failing = [f"{name}: {output}" for name, (code, output) in clean.items() if code]
+        if failing:
+            raise SystemExit(f"a check fails on a sound project: {failing}")
         plan = [(f"sound-{number}", "content", "none") for number in range(args.repeats)]
         plan += [
             (f"{place}-{kind}-{number}", place, kind)
@@ -304,27 +336,7 @@ def main() -> None:
             results = list(pool.map(lambda job: trial(*job), plan))
     finally:
         remove(base)
-    alarms = [found for _, kind, found in results if kind == "none" and any(found.values())]
-    if alarms:
-        raise SystemExit(f"a check reports a problem in a sound project: {alarms}")
-    results = [result for result in results if result[1] != "none"]
-    counts = Counter((p, k, tool) for p, k, found in results for tool in TOOLS if found[tool])
-    print(f"{'damage':20}" + "".join(f"{tool:>20}" for tool in TOOLS) + f"{'trials':>8}")
-    for place in PLACES:
-        for kind in KINDS:
-            row = "".join(f"{counts[place, kind, tool]:>20}" for tool in TOOLS)
-            print(f"{place + ' ' + kind:20}{row}{args.repeats:>8}")
-    first = Counter((tool, found[tool]) for *_, found in results for tool in TOOLS)
-    for (tool, check), number in sorted(first.items()):
-        print(f"{tool}: {check or 'nothing'} {number}")
-    share = {tool: sum(bool(f[tool]) for *_, f in results) / len(results) for tool in TOOLS}
-    numbers = {
-        "value": share["ledger"],
-        "baseline_value": share["dvc_in_place"],
-        "dvc_fresh_clone": share["dvc_fresh_clone"],
-        "trials": len(results),
-    }
-    print(json.dumps(numbers))
+    report(results, args.repeats)
 
 
 if __name__ == "__main__":
