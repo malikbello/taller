@@ -13,6 +13,7 @@ This project follows [Semantic Versioning](https://semver.org/).
   for runs, and the `taller-ledger` command with `add`, `show`, `list` and `get`.
 - `taller-ledger`: `RecordStore.adding` stores a record only if the block it wraps succeeds,
   `ObjectStore.check` checks one object in place, and `ObjectStore.put` can require an expected digest.
+- `taller-ledger`: a comparison with DVC 3.68.0 on damaged copies of six EU laws, and the first measured claim.
 
 ### Fixed
 

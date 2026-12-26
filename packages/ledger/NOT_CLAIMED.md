@@ -1,6 +1,9 @@
 # Not claimed
 
-- No speed or storage advantage over DVC. Nothing has been measured yet.
+- No speed or storage advantage over DVC. Neither has been measured.
+- Not better than DVC at noticing damage in every case. A fresh clone with a verified pull found every
+  fault in the [comparison](benchmarks/RESULTS.md), and the audit missed two of 100.
+- No repair. DVC can restore content from a sound remote. The ledger keeps one copy.
 - No protection against someone who can write to the store and also change the recorded digests.
 - An existing object is trusted when the same content is stored again. Only `get`, `check`, `verify` and
   `audit` detect damage.

@@ -1,10 +1,10 @@
 item = 14
-status = "planned"
-claim = ""
-metric = ""
+status = "done"
+claim = "After silent damage to one stored file, an audit of the ledger notices 98 of 100 faults. DVC and Git checking the project where it is notice 60. A fresh clone with a verified DVC pull notices all 100."
+metric = "Share of 100 faults noticed, on six EU laws and the text taken from them. The kinds of damage have equal weight."
 baseline = "DVC"
-baseline_version = ""
-command = []
-value = 0.0
-baseline_value = 0.0
+baseline_version = "3.68.0"
+command = ["uv", "run", "--frozen", "--script", "packages/ledger/benchmarks/compare_dvc.py"]
+value = 0.98
+baseline_value = 0.6
 tolerance = 0.0
