@@ -9,3 +9,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 - Template for new subsystems.
 - `taller-ledger`: content hashing and a content-addressed object store.
 - `taller-ledger`: artifact, run and decision records, and the store that keeps them.
+- `taller-ledger`: lineage queries, the approved version of a name, an audit of a whole ledger, a recorder
+  for runs, and the `taller-ledger` command with `add`, `show`, `list` and `get`.
+- `taller-ledger`: `RecordStore.adding` stores a record only if the block it wraps succeeds,
+  `ObjectStore.check` checks one object in place, and `ObjectStore.put` can require an expected digest.

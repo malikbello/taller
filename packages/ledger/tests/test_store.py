@@ -153,6 +153,15 @@ def test_a_failed_put_leaves_nothing_behind(
     assert not store.has(hash_file(source))
 
 
+def test_put_refuses_content_with_another_digest(tmp_path: Path) -> None:
+    source = write(tmp_path / "in", b"data")
+    store = ObjectStore(tmp_path / "store")
+    with pytest.raises(ValueError, match="changed"):
+        store.put(source, expected=ABSENT)
+    assert stored(tmp_path / "store") == []
+    assert store.put(source, expected=hash_file(source)) == hash_file(source)
+
+
 def test_damage_is_found_and_never_handed_out(tmp_path: Path) -> None:
     store = ObjectStore(tmp_path / "store")
     good = store.put(write(tmp_path / "good", b"good"))
@@ -160,6 +169,9 @@ def test_damage_is_found_and_never_handed_out(tmp_path: Path) -> None:
     for digest in bad:
         damage(tmp_path / "store", digest)
     assert store.verify() == sorted(bad)
+    assert store.check(good) == 4
+    with pytest.raises(CorruptObjectError):
+        store.check(bad[0])
     target = write(tmp_path / "out/file", b"keep me")
     with pytest.raises(CorruptObjectError):
         store.get(bad[0], target)
@@ -173,6 +185,8 @@ def test_an_unknown_digest_is_reported(tmp_path: Path) -> None:
     store = ObjectStore(tmp_path / "store")
     assert not store.has(ABSENT)
     assert store.verify() == []
+    with pytest.raises(MissingObjectError):
+        store.check(ABSENT)
     with pytest.raises(MissingObjectError):
         store.get(ABSENT, tmp_path / "out")
 

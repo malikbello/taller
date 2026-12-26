@@ -7,6 +7,7 @@ import json
 import os
 import re
 from collections.abc import Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, fields
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
@@ -23,6 +24,7 @@ from taller_ledger.store import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
 _TYPES = frozenset(
@@ -345,7 +347,11 @@ def _no_paths(value: object, field: str) -> None:
 
 def _canonical(record: Record) -> bytes:
     """Validate a record and return its canonical bytes."""
-    _check_types(record)
+    try:
+        _check_types(record)
+    except RecursionError as error:
+        message = "settings are nested too deeply"
+        raise RecordError(message) from error
     body: dict[str, object] = {"schema": 1, "kind": type(record).__name__.lower()}
     for field in fields(record):
         # One field at a time, so that an error can name it.
@@ -430,6 +436,16 @@ class RecordStore:
 
     def add(self, record: Record) -> Digest:
         """Check a record and its references, store it and return its ID."""
+        with self.adding(record) as digest:
+            return digest
+
+    @contextmanager
+    def adding(self, record: Record) -> Iterator[Digest]:
+        """Check a record, then store it only if the block ends without an error.
+
+        The block gets the ID. It is the place to store what the record describes,
+        because a refused record never reaches it.
+        """
         data = _canonical(record)
         self._check_references(record)
         digest = _id(data)
@@ -440,13 +456,13 @@ class RecordStore:
                 writer.write(data)
                 writer.flush()
                 os.fsync(writer.fileno())
+            yield digest
             try:
                 copy.replace(target)
             except PermissionError:
                 # Windows: another caller published it and it is now open.
                 if not target.is_file():
                     raise
-        return digest
 
     def _artifact(self, digest: Digest, field: str) -> Artifact:
         """Return the stored artifact that a field refers to."""
@@ -491,7 +507,7 @@ class RecordStore:
         try:
             parsed = json.loads(data, parse_int=_integer)
             record = _rebuild(parsed)
-        except (KeyError, TypeError, AttributeError, ValueError) as error:
+        except (KeyError, TypeError, AttributeError, ValueError, RecursionError) as error:
             if isinstance(error, RecordError):
                 raise
             raise RecordError(message) from error
