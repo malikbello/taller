@@ -1,5 +1,6 @@
 """Artifact ledger with content hashes and lineage."""
 
+from taller_ledger.lineage import Lineage
 from taller_ledger.records import (
     Artifact,
     Check,
@@ -32,6 +33,7 @@ __all__ = [
     "Decision",
     "Digest",
     "Environment",
+    "Lineage",
     "Link",
     "MissingObjectError",
     "ObjectStore",
