@@ -18,13 +18,14 @@ Each statement is covered by a test in `tests/test_store.py`.
 2. `hash_file` reads in chunks, so memory use does not grow with file size.
 3. `hash_tree` is the SHA-256 of one line per file, `<digest> <size> <path>`, sorted by path. Paths use
    `/` and Unicode NFC. Times and empty folders do not change it. Names and content do.
-4. `hash_tree` refuses symbolic links, Windows junctions and names with line breaks.
+4. `hash_tree` refuses symbolic links, Windows junctions, and names that contain a line break or are not
+   valid Unicode.
 5. Identical content is stored once, at `objects/<first 2 hex>/<other 62 hex>`.
 6. An object appears only when it is complete. A failed write leaves nothing behind.
 7. Many callers can store the same content at the same time.
 8. `get` checks content before it replaces the target. Damaged content raises `CorruptObjectError` and
    leaves the target as it was.
-9. `verify` re-hashes the whole store and lists damaged objects.
+9. `verify` re-hashes the whole store and lists damaged objects. Anything that is not an object is left out.
 10. `check` checks one object without copying it and returns its size. It raises the same errors as `get`.
 11. `put` with an expected digest raises `ValueError` and stores nothing if the content is different.
 
@@ -38,9 +39,10 @@ statement is covered by a test in `tests/test_records.py`.
 2. A record that breaks a rule of the format raises `RecordError`, which names the field. Nothing is
    written.
 3. A value must have exactly its declared type. A check result of `"no"` or `1` is refused.
-4. Absolute paths, home folders and network paths are refused in every text field, at any depth.
-5. Web addresses with a user name, a password, or a parameter named like a token or key are refused. The
-   error never repeats the address.
+4. Absolute paths, home folders and network paths are refused in every text field, at any depth. A `~`
+   that stands alone inside other text is allowed, because it names nobody.
+5. Web addresses with a user name, a password, a space, a control character, or a parameter named like a
+   token or key are refused. The error never repeats the address.
 6. A decision can pass only if every check passed.
 7. A record may refer only to artifacts that are already in the store.
 8. `load` checks the content against the ID and applies every rule again.
@@ -125,3 +127,4 @@ and records in `DIR/records`. Each statement is covered by a test in `tests/test
 6. `list` stops with an error if any record is damaged. It never prints a partial list.
 7. Output is UTF-8 with `\n` line ends on every system, whatever the console is set to.
 8. `show`, `list` and `get` never create or change anything in the ledger.
+9. A command works as usual when its caller has closed standard output or standard error.

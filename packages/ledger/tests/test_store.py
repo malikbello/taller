@@ -181,6 +181,25 @@ def test_damage_is_found_and_never_handed_out(tmp_path: Path) -> None:
     assert target.read_bytes() == b"good"
 
 
+def test_verify_lists_only_objects(tmp_path: Path) -> None:
+    store = ObjectStore(tmp_path / "store")
+    good = store.put(write(tmp_path / "good", b"good"))
+    folder = tmp_path / "store/objects" / good[7:9]
+    write(folder / ".DS_Store", b"x")
+    write(tmp_path / "store/objects/abc" / ("0" * 61), b"x")
+    (folder / ("0" * 62)).mkdir()
+    assert store.verify() == []
+
+
+def test_a_name_that_is_not_unicode_is_refused(tmp_path: Path) -> None:
+    try:
+        write(tmp_path / "tree/a\udc80", b"x")
+    except (OSError, UnicodeError):
+        pytest.skip("this system cannot hold the name")
+    with pytest.raises(ValueError, match="surrogates"):
+        hash_tree(tmp_path / "tree")
+
+
 def test_an_unknown_digest_is_reported(tmp_path: Path) -> None:
     store = ObjectStore(tmp_path / "store")
     assert not store.has(ABSENT)

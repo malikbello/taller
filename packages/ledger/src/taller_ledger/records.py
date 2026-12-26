@@ -41,8 +41,13 @@ _PERSONAL = re.compile(
     r"|/home/|/Users/|\\Users\\"
     r"|\\\\[^\\\s]+\\"
     r"|~(?:[A-Za-z_][A-Za-z0-9_.-]*)?[\\/]"
-    r"|(?<=[\s=:,;'\"(\[])/[A-Za-z0-9_.]"
+    # After a separator. Two slashes after a colon are a web address.
+    r"|(?<=[\s=:,;'\"(\[<>|&{`@])/[A-Za-z0-9_.]"
+    r"|(?<=[\s=,;'\"(\[<>|&{`@])//[A-Za-z0-9_.]"
+    # Joined to a one-letter option, such as -I/opt/include.
+    r"|(?<!\S)-[A-Za-z]/[A-Za-z0-9_.]"
 )
+_ADDRESS = re.compile(r"https://[^\s\x00-\x1f\x7f]+")
 _SECRET_WORDS = ("token", "key", "secret", "signature", "password", "credential")
 _SAFE_INTEGER = 2**53 - 1
 
@@ -280,13 +285,15 @@ def _web_address(address: str, field: str) -> None:
     The message never repeats the address, because the address may hold a secret.
     """
     message = f"{field} is not a safe https web address"
+    # The parser below drops spaces and line breaks without a word.
+    _require(met=bool(_ADDRESS.fullmatch(address)), message=message)
     try:
         parts = urlsplit(address)
         _ = parts.port
     except ValueError:
         # The original error can quote the address, so it is not chained.
         raise RecordError(message) from None
-    _require(met=parts.scheme == "https" and bool(parts.hostname), message=message)
+    _require(met=bool(parts.hostname), message=message)
     _require(met=parts.username is None and parts.password is None, message=message)
     # A name without a value, such as the anchor #key-facts, is not a parameter.
     pairs = [*parse_qsl(parts.query), *parse_qsl(parts.fragment)]
@@ -515,7 +522,13 @@ class RecordStore:
         return record
 
     def ids(self) -> list[Digest]:
-        """Return the IDs of all stored records in sorted order."""
+        """Return the IDs of all stored records in sorted order.
+
+        Raise NotADirectoryError if a file lies where the store belongs.
+        """
+        if self._root.exists() and not self._root.is_dir():
+            message = f"not a directory: {self._root}"
+            raise NotADirectoryError(message)
         found = (
             Digest(f"sha256:{path.parent.name}{path.stem}")
             for path in self._root.glob("??/*.json")

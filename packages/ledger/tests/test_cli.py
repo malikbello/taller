@@ -259,6 +259,24 @@ def test_the_command_is_declared_and_uses_the_default_folder(
     assert (ledger.folder / ".ledger" / "objects").is_dir()
 
 
+def test_a_file_in_place_of_the_records_is_not_called_empty(ledger: Ledger) -> None:
+    ledger.root.mkdir()
+    (ledger.root / "records").write_bytes(b"in the way")
+    ledger.refused("list")
+
+
+def test_streams_that_do_not_exist_are_no_error(
+    ledger: Ledger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = ledger.add()
+    out = ledger.folder / "out"
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    assert main(["--ledger", str(ledger.root), "get", key, str(out)]) == 0
+    assert out.read_bytes() == b"text"
+    assert main(["--ledger", str(ledger.root), "show", ABSENT]) == 1
+
+
 @pytest.mark.parametrize("encoding", ["cp1252", "ascii", "utf-16"])
 def test_output_is_utf_8_whatever_the_console_uses(ledger: Ledger, encoding: str) -> None:
     key = ledger.add(version="caf\u00e9 \u65e5\u672c")

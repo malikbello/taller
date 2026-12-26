@@ -39,8 +39,8 @@ def hash_tree(directory: Path) -> Digest:
     """Return one digest covering the names, sizes and content of all files.
 
     Raise NotADirectoryError if the path is not a directory, and ValueError if
-    there is a symbolic link or junction anywhere inside it or a name containing
-    a line feed or carriage return.
+    there is a symbolic link or junction anywhere inside it, or a name that
+    contains a line feed or carriage return or is not valid Unicode.
     """
     if not directory.is_dir():
         msg = f"not a directory: {directory}"
@@ -172,8 +172,9 @@ class ObjectStore:
     def verify(self) -> list[Digest]:
         """Re-hash every object and return the corrupt ones in sorted order."""
         corrupt: list[Digest] = []
-        for path in self._objects.glob("*/*"):
+        for path in self._objects.glob("??/*"):
             digest = Digest(f"sha256:{path.parent.name}{path.name}")
-            if hash_file(path) != digest:
+            is_object = _DIGEST.fullmatch(digest) and path.is_file()
+            if is_object and hash_file(path) != digest:
                 corrupt.append(digest)
         return sorted(corrupt)
