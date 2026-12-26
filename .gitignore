@@ -10,6 +10,7 @@ coverage.xml
 build/
 dist/
 reports/
+.pages/
 .env
 .env.*
 !.env.example
