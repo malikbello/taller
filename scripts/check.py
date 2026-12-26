@@ -37,7 +37,7 @@ def types() -> None:
     """Type-check each member on its own, so test modules can share names."""
     run("mypy", "scripts")
     for member in members():
-        targets = [str(member / d) for d in ("src", "tests") if (member / d).is_dir()]
+        targets = [str(member / d) for d in ("src", "tests", "benchmarks") if (member / d).is_dir()]
         run("mypy", *targets)
 
 
