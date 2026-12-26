@@ -1,5 +1,6 @@
 """Artifact ledger with content hashes and lineage."""
 
+from taller_ledger.approval import AmbiguousApprovalError, approved, decisions
 from taller_ledger.lineage import Lineage
 from taller_ledger.records import (
     Artifact,
@@ -25,6 +26,7 @@ from taller_ledger.store import (
 )
 
 __all__ = [
+    "AmbiguousApprovalError",
     "Artifact",
     "Check",
     "Code",
@@ -41,6 +43,8 @@ __all__ = [
     "RecordError",
     "RecordStore",
     "Run",
+    "approved",
+    "decisions",
     "hash_file",
     "hash_tree",
     "record_id",
