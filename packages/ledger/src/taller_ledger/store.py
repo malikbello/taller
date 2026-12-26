@@ -133,6 +133,16 @@ class ObjectStore:
         """Tell whether the store holds this object."""
         return self._path(digest).is_file()
 
+    def size(self, digest: Digest) -> int:
+        """Return the size of the object in bytes.
+
+        Raise MissingObjectError for an unknown digest.
+        """
+        path = self._path(digest)
+        if not path.is_file():
+            raise MissingObjectError(digest)
+        return path.stat().st_size
+
     def get(self, digest: Digest, target: Path) -> None:
         """Write the object to the target path after checking its content.
 
