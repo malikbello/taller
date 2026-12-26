@@ -54,19 +54,12 @@ def approved(store: RecordStore, name: str) -> Digest | None:
     Raise AmbiguousApprovalError when several approved artifacts are not superseded.
     """
     held = _held(store)
-    named: dict[Digest, Artifact] = {
-        digest: record
-        for digest, record in list(held.items())
-        if isinstance(record, Artifact) and record.name == name
-    }
-    verdicts: dict[Digest, list[Decision]] = {digest: [] for digest in named}
+    verdicts: dict[Digest, list[Decision]] = {}
     for _, decision in _about(store, held, name):
-        verdicts[decision.artifact].append(decision)
+        verdicts.setdefault(decision.artifact, []).append(decision)
 
     passed: set[Digest] = set()
     for digest, given in verdicts.items():
-        if not given:
-            continue
         newest = max(decision.decided for decision in given)
         latest = [decision for decision in given if decision.decided == newest]
         if all(decision.outcome == "passed" for decision in latest):
@@ -74,15 +67,13 @@ def approved(store: RecordStore, name: str) -> Digest | None:
 
     # Every artifact that an approved one reaches by following supersedes is replaced.
     replaced: set[Digest] = set()
-    pending = [old for digest in passed for old in named[digest].supersedes]
+    pending = list(passed)
     while pending:
-        digest = pending.pop()
-        if digest in replaced:
-            continue
-        replaced.add(digest)
-        record = _fetch(store, held, digest)
+        record = _fetch(store, held, pending.pop())
         if isinstance(record, Artifact):
-            pending.extend(record.supersedes)
+            new = set(record.supersedes) - replaced
+            replaced |= new
+            pending.extend(new)
 
     current = sorted(passed - replaced)
     if not current:

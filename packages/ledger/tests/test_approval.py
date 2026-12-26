@@ -93,6 +93,19 @@ def test_a_very_long_chain_is_followed_to_its_end(
     assert approved(memory(everything), "a") == record_id(chain[-1])
 
 
+def test_a_version_added_while_the_records_are_read_is_no_error(
+    artifact: Make, decision: Make, memory: Make, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = artifact()
+    new = artifact("a", "2", [record_id(old)])
+    store = memory([old, new, decision(record_id(old)), decision(record_id(new))])
+    # The listing passed the folder of the new version just before it was added.
+    listed = [key for key in store.ids() if key != record_id(new)]
+    monkeypatch.setattr(store, "ids", lambda: listed)
+    assert approved(store, "a") == record_id(new)
+    assert len(decisions(store, "a")) == 2
+
+
 def test_decisions_are_listed_oldest_first(artifact: Make, decision: Make, memory: Make) -> None:
     a, b = artifact(), artifact("b")
     key = record_id(a)

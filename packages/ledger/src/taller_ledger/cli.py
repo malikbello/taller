@@ -1,151 +1,142 @@
-"""Command line for the ledger: add, show, list and get."""
+"""Command line for the ledger."""
 
 from __future__ import annotations
 
 import argparse
 import io
+import re
 import sys
+from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from taller_ledger.records import Artifact, Content, RecordStore
-from taller_ledger.store import Digest, MissingObjectError, ObjectStore, hash_file
+from taller_ledger.records import Artifact, Content, RecordError, RecordStore, _canonical
+from taller_ledger.store import MissingObjectError, ObjectStore, hash_file
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+# Characters that would break a line or a column of the list, or steer the console.
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+
 
 def _parser() -> argparse.ArgumentParser:
-    """Build the parser for every command."""
-    parser = argparse.ArgumentParser(prog="taller-ledger", allow_abbrev=False)
-    parser.add_argument("--ledger", type=Path, default=Path(".ledger"), metavar="DIR")
-    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
-
-    add = commands.add_parser("add", help="store a file as an artifact", allow_abbrev=False)
-    add.add_argument("file", type=Path)
-    add.add_argument("--type", required=True)
-    add.add_argument("--name", required=True)
-    add.add_argument("--version", required=True)
-    add.add_argument("--licence", required=True)
-    add.add_argument("--media-type", required=True)
-    add.add_argument("--supersedes", action="append", default=[], metavar="ID")
-
-    show = commands.add_parser("show", help="print a record", allow_abbrev=False)
-    show.add_argument("id")
-
-    listing = commands.add_parser("list", help="list artifacts", allow_abbrev=False)
-    listing.add_argument("--name")
-
-    get = commands.add_parser("get", help="write the content of an artifact", allow_abbrev=False)
-    get.add_argument("id")
-    get.add_argument("file", type=Path)
+    # Shortened options could change meaning when a new option is added.
+    parser = argparse.ArgumentParser(prog="taller-ledger", description=__doc__, allow_abbrev=False)
+    parser.add_argument(
+        "--ledger",
+        type=Path,
+        default=Path(".ledger"),
+        metavar="DIR",
+        help="folder of the ledger (default: .ledger)",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    add = commands.add_parser(
+        "add", help="store a file and its artifact record", allow_abbrev=False
+    )
+    add.add_argument("file", type=Path, metavar="FILE")
+    for option in ("--type", "--name", "--version", "--licence", "--media-type"):
+        add.add_argument(option, required=True)
+    add.add_argument(
+        "--supersedes",
+        action="append",
+        default=[],
+        metavar="ID",
+        help="artifact that this one replaces; can be given several times",
+    )
+    show = commands.add_parser("show", help="print a record as JSON", allow_abbrev=False)
+    show.add_argument("id", metavar="ID")
+    listing = commands.add_parser(
+        "list", help="print one line for each artifact", allow_abbrev=False
+    )
+    listing.add_argument("--name", help="only artifacts with this name")
+    get = commands.add_parser(
+        "get", help="write the content of an artifact to a file", allow_abbrev=False
+    )
+    get.add_argument("id", metavar="ID")
+    get.add_argument("file", type=Path, metavar="FILE")
     return parser
 
 
-def _utf8_streams() -> None:
-    """Write UTF-8 with line feeds on any console."""
-    for stream in (sys.stdout, sys.stderr):
-        if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(encoding="utf-8", newline="\n")
-
-
-def _one_line(message: str) -> str:
-    """Join the lines of a message so that it fits on one line."""
-    return " ".join(message.splitlines()) or "unknown error"
-
-
-def _describe(error: Exception) -> str:
-    """Return a readable one-line message for an error."""
-    if isinstance(error, MissingObjectError):
-        digest = str(error.args[0]) if error.args else "unknown"
-        return f"no record or content is stored under {digest}"
-    return _one_line(str(error) or type(error).__name__)
-
-
-def _plain_text(text: str) -> str:
-    """Write each character that is not printable as an escape."""
-    return "".join(
-        char if char.isprintable() else char.encode("unicode_escape").decode("ascii")
-        for char in text
-    )
-
-
-def _add(ledger: Path, args: argparse.Namespace) -> Digest:
-    """Store the content and the record of a new artifact and return the record ID."""
-    path: Path = args.file
-    digest = hash_file(path)
-    record = Artifact(
+def _add(args: argparse.Namespace, objects: ObjectStore, records: RecordStore) -> str:
+    digest = hash_file(args.file)
+    size = args.file.stat().st_size
+    artifact = Artifact(
         type=args.type,
         name=args.name,
         version=args.version,
-        content=Content(digest=digest, size=path.stat().st_size, media_type=args.media_type),
+        content=Content(digest=digest, size=size, media_type=args.media_type),
         licence=args.licence,
         supersedes=tuple(args.supersedes),
     )
-    records = RecordStore(ledger / "records")
-    records.check(record)
-    if ObjectStore(ledger).put(path) != digest:
-        msg = "the file changed while it was being added"
-        raise ValueError(msg)
-    return records.add(record)
+    # Removing content after a refusal could take it from another caller, so the record is
+    # checked first and the content is stored only once nothing is left to refuse.
+    with records.adding(artifact) as key:
+        objects.put(args.file, expected=digest)
+    return f"{key}\n"
 
 
-def _show(ledger: Path, digest: Digest) -> str:
-    """Check a record and return its stored text."""
-    RecordStore(ledger / "records").load(digest)
-    name = digest.removeprefix("sha256:")
-    stored = ledger / "records" / name[:2] / f"{name[2:]}.json"
-    return stored.read_bytes().decode("utf-8")
-
-
-def _list(ledger: Path, wanted: str | None) -> str:
-    """Return one line for each artifact, sorted by name, version and ID."""
-    records = RecordStore(ledger / "records")
-    rows: list[tuple[str, str, str, str]] = []
-    for digest in records.ids():
-        record = records.load(digest)
+def _list(records: RecordStore, wanted: str | None) -> str:
+    found = []
+    for key in records.ids():
+        record = records.load(key)
         if isinstance(record, Artifact) and wanted in (None, record.name):
-            rows.append((record.name, record.version, digest, record.type))
+            found.append((record.name, record.version, key, record.type))
     return "".join(
-        f"{digest}\t{kind}\t{name}\t{_plain_text(version)}\n"
-        for name, version, digest, kind in sorted(rows)
+        f"{key}\t{kind}\t{name}\t{_CONTROL.sub(_escape, version)}\n"
+        for name, version, key, kind in sorted(found)
     )
 
 
-def _get(ledger: Path, digest: Digest, target: Path) -> None:
-    """Write the content of an artifact to the target path."""
-    record = RecordStore(ledger / "records").load(digest)
-    content = record.content.digest if isinstance(record, Artifact) else None
-    if content is None:
-        msg = f"{digest} is not an artifact"
-        raise ValueError(msg)
-    ObjectStore(ledger).get(content, target)
+def _escape(match: re.Match[str]) -> str:
+    return match[0].encode("unicode_escape").decode()
 
 
-def _run(args: argparse.Namespace) -> str:
-    """Run the chosen command and return the text to print."""
-    ledger: Path = args.ledger
-    if args.command == "add":
-        return f"{_add(ledger, args)}\n"
-    if args.command == "show":
-        return f"{_show(ledger, Digest(args.id))}\n"
-    if args.command == "list":
-        return _list(ledger, args.name)
-    _get(ledger, Digest(args.id), args.file)
+def _get(args: argparse.Namespace, objects: ObjectStore, records: RecordStore) -> str:
+    record = records.load(args.id)
+    if not isinstance(record, Artifact):
+        raise RecordError(f"not an artifact: {args.id}")
+    objects.get(record.content.digest, args.file)
     return ""
 
 
+def _run(args: argparse.Namespace) -> str:
+    """Run one command and return what it prints."""
+    objects, records = ObjectStore(args.ledger), RecordStore(args.ledger / "records")
+    if args.command == "add":
+        return _add(args, objects, records)
+    if args.command == "show":
+        # A loaded record has the ID of its canonical form, so these are the stored bytes.
+        return _canonical(records.load(args.id)).decode() + "\n"
+    if args.command == "list":
+        return _list(records, args.name)
+    return _get(args, objects, records)
+
+
+def _print(text: str) -> None:
+    try:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    except OSError:
+        # Drop what is left, or Python reports the same failure again when it exits.
+        with suppress(OSError):
+            sys.stdout.close()
+        raise
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the command line and return the exit code."""
-    _utf8_streams()
+    """Run one command and return a process exit code."""
+    for stream, errors in ((sys.stdout, "strict"), (sys.stderr, "backslashreplace")):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8", errors=errors, newline="\n")
+    args = _parser().parse_args(argv)
     try:
-        args = _parser().parse_args(argv)
-    except SystemExit as stop:
-        return stop.code if isinstance(stop.code, int) else 2
-    try:
-        output = _run(args)
-    except (OSError, ValueError, MissingObjectError) as error:
-        sys.stderr.write(f"error: {_describe(error)}\n")
-        return 1
-    sys.stdout.write(output)
-    return 0
+        _print(_run(args))
+    except MissingObjectError as error:
+        message = f"not in the ledger: {error.args[0]}"
+    except (OSError, ValueError) as error:
+        message = str(error)
+    else:
+        return 0
+    sys.stderr.write(f"error: {' '.join(message.splitlines())}\n")
+    return 1

@@ -1,20 +1,24 @@
-"""Find damaged records, missing references and damaged content in a ledger."""
+"""An audit that finds everything wrong with a ledger in one pass."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cache
+from operator import attrgetter
 from typing import TYPE_CHECKING
 
-from taller_ledger.records import Artifact, RecordStore, Run
+from taller_ledger.records import Artifact, RecordError, RecordStore, Run
+from taller_ledger.store import CorruptObjectError, Digest, MissingObjectError, _is_junction
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
-    from taller_ledger.records import Record
-    from taller_ledger.store import Digest, ObjectStore
+    from taller_ledger.records import Content, Record
+    from taller_ledger.store import ObjectStore
 
 
-@dataclass(frozen=True, slots=True, order=True)
+@dataclass(frozen=True, slots=True)
 class Problem:
     """One thing that is wrong with a ledger."""
 
@@ -23,8 +27,19 @@ class Problem:
     detail: str
 
 
+def _files(folder: Path) -> Iterator[Path]:
+    """Yield everything below a folder except real folders. Links are not followed."""
+    waiting = [folder]
+    while waiting:
+        for entry in waiting.pop().iterdir():
+            if entry.is_dir() and not entry.is_symlink() and not _is_junction(entry):
+                waiting.append(entry)
+            else:
+                yield entry
+
+
 def _references(record: Record) -> set[Digest]:
-    """Return every ID that a sound record refers to."""
+    """Return the ID of every record that this one refers to."""
     if isinstance(record, Artifact):
         return set(record.supersedes)
     if isinstance(record, Run):
@@ -32,72 +47,58 @@ def _references(record: Record) -> set[Digest]:
     return {record.artifact, *(check.report for check in record.checks)}
 
 
-def _stray_files(records: Path, known: set[str]) -> list[Problem]:
-    """Return a stray-file problem for every file that is not a record."""
-    problems: list[Problem] = []
-    for path in records.rglob("*"):
-        relative = path.relative_to(records).as_posix()
-        if path.is_file() and relative not in known:
-            detail = "The file is not a record, so it does not belong here."
-            problems.append(Problem("stray-file", relative, detail))
-    return problems
-
-
-def _load_all(store: RecordStore, ids: list[Digest]) -> tuple[dict[Digest, Record], list[Problem]]:
-    """Load every record, returning the sound ones and a problem for each damaged one."""
-    sound: dict[Digest, Record] = {}
-    problems: list[Problem] = []
-    for digest in ids:
-        try:
-            sound[digest] = store.load(digest)
-        except (ValueError, OSError):
-            detail = "The record does not load, so it was not checked further."
-            problems.append(Problem("corrupt-record", digest, detail))
-    return sound, problems
-
-
-def _missing_references(sound: dict[Digest, Record], known: set[Digest]) -> list[Problem]:
-    """Return one missing-reference problem for each distinct absent ID a record refers to."""
-    problems: list[Problem] = []
-    for digest, record in sound.items():
-        for missing in sorted(_references(record) - known):
-            detail = f"Refers to a record that is not in the store: {missing}"
-            problems.append(Problem("missing-reference", digest, detail))
-    return problems
-
-
-def _content_problems(sound: dict[Digest, Record], objects: ObjectStore) -> list[Problem]:
-    """Check the stored content of every sound artifact."""
-    corrupt = set(objects.verify())
-    problems: list[Problem] = []
-    for digest, record in sound.items():
-        if not isinstance(record, Artifact):
-            continue
-        content = record.content
-        if not objects.has(content.digest):
-            detail = "The content of this artifact is not in the store."
-            problems.append(Problem("missing-content", digest, detail))
-        elif content.digest in corrupt:
-            detail = "The stored content no longer matches its digest."
-            problems.append(Problem("corrupt-content", digest, detail))
-        elif objects.size(content.digest) != content.size:
-            detail = "The stored content has a different size from the record."
-            problems.append(Problem("wrong-size", digest, detail))
-    return problems
+def _content_problems(
+    owner: Digest, content: Content, check: Callable[[Digest], int]
+) -> Iterator[Problem]:
+    """Yield what is wrong with the content of one artifact."""
+    try:
+        size = check(content.digest)
+    except MissingObjectError:
+        detail = f"the object store does not hold {content.digest}"
+        yield Problem("missing-content", owner, detail)
+    except CorruptObjectError:
+        yield Problem("corrupt-content", owner, f"the stored object is damaged: {content.digest}")
+    else:
+        if size != content.size:
+            detail = f"the record says {content.size} bytes, but the content has {size}"
+            yield Problem("wrong-size", owner, detail)
 
 
 def audit(records: Path, objects: ObjectStore) -> list[Problem]:
-    """Return every problem in the record store and object store, sorted.
+    """Return everything wrong with a ledger, sorted by kind and then subject.
 
-    A records folder that does not exist has no problems. Nothing is written.
+    Nothing is changed. Nothing else should write to the ledger meanwhile. Raise
+    NotADirectoryError if records is a file, and OSError if a file cannot be
+    read, because the audit cannot tell whether that file is sound.
     """
-    if not records.is_dir():
+    if not records.exists():
         return []
     store = RecordStore(records)
     ids = store.ids()
-    paths = {f"{digest[7:9]}/{digest[9:]}.json" for digest in ids}
-    sound, problems = _load_all(store, ids)
-    problems += _stray_files(records, paths)
-    problems += _missing_references(sound, set(ids))
-    problems += _content_problems(sound, objects)
-    return sorted(problems)
+    known = set(ids)
+    expected = {f"{key[7:9]}/{key[9:]}.json" for key in ids}
+    names = (path.relative_to(records).as_posix() for path in _files(records))
+    problems = [
+        Problem("stray-file", name, "not a record of this ledger")
+        for name in names
+        if name not in expected
+    ]
+    # Artifacts can share content, which may be large, so sound content is hashed once.
+    check = cache(objects.check)
+    for key in ids:
+        try:
+            record = store.load(key)
+        except CorruptObjectError:
+            problems.append(Problem("corrupt-record", key, "the file does not match its ID"))
+            continue
+        except RecordError:
+            # The original message can quote the file, which may hold an absolute path.
+            detail = "the file matches its ID but is not a valid record"
+            problems.append(Problem("corrupt-record", key, detail))
+            continue
+        for missing in _references(record) - known:
+            detail = f"refers to a record that is not in the store: {missing}"
+            problems.append(Problem("missing-reference", key, detail))
+        if isinstance(record, Artifact):
+            problems.extend(_content_problems(key, record.content, check))
+    return sorted(problems, key=attrgetter("kind", "subject", "detail"))

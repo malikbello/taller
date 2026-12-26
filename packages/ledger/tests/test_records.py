@@ -91,6 +91,16 @@ def test_adding_twice_changes_nothing(tmp_path: Path) -> None:
     assert [p.suffix for p in tmp_path.rglob("*") if p.is_file()] == [".json"]
 
 
+def test_a_record_appears_only_if_its_block_succeeds(tmp_path: Path) -> None:
+    store = RecordStore(tmp_path)
+    with pytest.raises(OSError, match="disk full"), store.adding(LAW):
+        raise OSError("disk full")
+    assert [p for p in tmp_path.rglob("*") if p.is_file()] == []
+    with store.adding(LAW) as key:
+        assert store.ids() == []
+    assert store.ids() == [key] == [record_id(LAW)]
+
+
 def test_order_matters_for_inputs_but_not_for_supersedes() -> None:
     a, b = digest("a"), digest("b")
     one, two = replace(LAW, supersedes=(a, b)), replace(LAW, supersedes=(b, a))
@@ -324,6 +334,26 @@ def test_a_stored_record_with_a_loose_value_is_refused(tmp_path: Path) -> None:
     path.write_bytes(data)
     with pytest.raises(RecordError):
         store.load(forged)
+
+
+@pytest.mark.parametrize("depth", [2_000, 100_000])
+def test_nesting_too_deep_to_read_is_refused(tmp_path: Path, depth: int) -> None:
+    settings: dict[str, object] = {}
+    for _ in range(depth):
+        settings = {"a": settings}
+    with pytest.raises(RecordError, match="settings"):
+        record_id(replace(FETCH, settings=settings))
+    store = RecordStore(tmp_path)
+    store.add(LAW)
+    plain = store.add(replace(FETCH, settings={}))
+    text = (tmp_path / plain[7:9] / f"{plain[9:]}.json").read_text("utf-8")
+    deep = text.replace('"settings":{}', '"settings":' + '{"a":' * depth + "{}" + "}" * depth)
+    key = digest(deep)
+    path = tmp_path / key[7:9] / f"{key[9:]}.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(deep.encode())
+    with pytest.raises(RecordError):
+        store.load(key)
 
 
 def test_an_unreadable_address_never_reaches_the_error_trace() -> None:

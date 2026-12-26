@@ -113,11 +113,18 @@ class ObjectStore:
         name = digest.removeprefix("sha256:")
         return self._objects / name[:2] / name[2:]
 
-    def put(self, path: Path) -> Digest:
-        """Store a copy of the file and return its digest."""
+    def put(self, path: Path, *, expected: Digest | None = None) -> Digest:
+        """Store a copy of the file and return its digest.
+
+        Raise ValueError, and store nothing, if the content does not have the
+        expected digest.
+        """
         self._tmp.mkdir(parents=True, exist_ok=True)
         with _temporary(self._tmp) as copy:
             digest = _copy(path, copy)
+            if expected not in (None, digest):
+                msg = f"file changed while it was being stored: {path}"
+                raise ValueError(msg)
             target = self._path(digest)
             if not target.is_file():
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -133,16 +140,6 @@ class ObjectStore:
         """Tell whether the store holds this object."""
         return self._path(digest).is_file()
 
-    def size(self, digest: Digest) -> int:
-        """Return the size of the object in bytes.
-
-        Raise MissingObjectError for an unknown digest.
-        """
-        path = self._path(digest)
-        if not path.is_file():
-            raise MissingObjectError(digest)
-        return path.stat().st_size
-
     def get(self, digest: Digest, target: Path) -> None:
         """Write the object to the target path after checking its content.
 
@@ -157,6 +154,20 @@ class ObjectStore:
                 msg = f"corrupt object: {digest}"
                 raise CorruptObjectError(msg)
             copy.replace(target)
+
+    def check(self, digest: Digest) -> int:
+        """Check the object's content where it is and return its size in bytes.
+
+        Raise MissingObjectError for an unknown digest and CorruptObjectError if
+        the stored content has changed.
+        """
+        source = self._path(digest)
+        if not source.is_file():
+            raise MissingObjectError(digest)
+        if hash_file(source) != digest:
+            msg = f"corrupt object: {digest}"
+            raise CorruptObjectError(msg)
+        return source.stat().st_size
 
     def verify(self) -> list[Digest]:
         """Re-hash every object and return the corrupt ones in sorted order."""
